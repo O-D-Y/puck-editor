@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import type { Config, Data } from "@puckeditor/core";
 import { Puck } from "@puckeditor/core";
 import { MonacoEditor } from "./MonacoEditor";
 import { PreviewFrame } from "./PreviewFrame";
+import { SnapLayout, PanelConfig, saveLayout, loadLayout } from "./SnapLayout";
 import { generateJSX, generatePreviewJSX, parseJSX } from "../lib/code-generator";
 
 type EditorMode = "visual" | "code" | "preview";
@@ -21,8 +22,8 @@ export function DualModeEditor({
   data: initialData,
   onPublish,
 }: DualModeEditorProps) {
-  const [mode, setMode] = useState<EditorMode>("visual");
-  const [layout, setLayout] = useState<LayoutMode>("tabs");
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>("tabs");
+  const [activeTab, setActiveTab] = useState<EditorMode>("visual");
   const [puckData, setPuckData] = useState<Partial<Data>>(initialData);
   const [code, setCode] = useState<string>(() =>
     generateJSX(initialData, config)
@@ -67,91 +68,155 @@ export function DualModeEditor({
     [onPublish]
   );
 
-  // Generate preview code from Puck data (renders actual HTML)
+  // Generate preview code from Puck data
   const previewCode = generatePreviewJSX(puckData, config);
 
-  // Render the appropriate editor panel
-  const renderPanel = (panelMode: EditorMode) => {
-    switch (panelMode) {
+  // Panel content renderers
+  const renderVisual = () => (
+    <Puck
+      config={config}
+      data={puckData}
+      onChange={handlePuckChange}
+      onPublish={handlePublish}
+    />
+  );
+
+  const renderCode = () => (
+    <MonacoEditor
+      value={code}
+      onChange={handleCodeChange}
+      language="typescriptreact"
+    />
+  );
+
+  const renderPreview = () => <PreviewFrame code={previewCode} />;
+
+  // Render content for tabs mode
+  const renderTabContent = () => {
+    switch (activeTab) {
       case "visual":
-        return (
-          <Puck
-            config={config}
-            data={puckData}
-            onChange={handlePuckChange}
-            onPublish={handlePublish}
-          />
-        );
+        return renderVisual();
       case "code":
-        return (
-          <MonacoEditor
-            value={code}
-            onChange={handleCodeChange}
-            language="typescriptreact"
-          />
-        );
+        return renderCode();
       case "preview":
-        return <PreviewFrame code={previewCode} />;
+        return renderPreview();
     }
   };
 
+  // Default panel configuration for split mode
+  const defaultPanels: PanelConfig[] = [
+    { id: "visual", title: "Visual", content: renderVisual(), position: "left", visible: true },
+    { id: "code", title: "Code", content: renderCode(), position: "right", visible: true },
+    { id: "preview", title: "Preview", content: renderPreview(), position: "right", visible: false },
+  ];
+
+  const [panels, setPanels] = useState<PanelConfig[]>(defaultPanels);
+
+  // Load layout from localStorage on mount
+  useEffect(() => {
+    const savedLayout = loadLayout();
+    if (savedLayout) {
+      setPanels((currentPanels) =>
+        currentPanels.map((panel) => {
+          const saved = savedLayout.find((s) => s.id === panel.id);
+          if (saved) {
+            return { ...panel, position: saved.position, visible: saved.visible };
+          }
+          return panel;
+        })
+      );
+    }
+  }, []);
+
+  // Update panel content when data changes (keep positions/visibility)
+  useEffect(() => {
+    setPanels((currentPanels) =>
+      currentPanels.map((panel) => {
+        switch (panel.id) {
+          case "visual":
+            return { ...panel, content: renderVisual() };
+          case "code":
+            return { ...panel, content: renderCode() };
+          case "preview":
+            return { ...panel, content: renderPreview() };
+          default:
+            return panel;
+        }
+      })
+    );
+  }, [puckData, code, previewCode]);
+
+  // Handle layout changes in split mode
+  const handleLayoutChange = useCallback((updatedPanels: PanelConfig[]) => {
+    setPanels(updatedPanels);
+    saveLayout(updatedPanels);
+  }, []);
+
   return (
     <div style={styles.container}>
-      {/* Header with mode toggle */}
+      {/* Header */}
       <div style={styles.header}>
-        <div style={styles.tabs}>
-          <button
-            style={{
-              ...styles.tab,
-              ...(mode === "visual" && layout === "tabs" ? styles.activeTab : {}),
-            }}
-            onClick={() => setMode("visual")}
-          >
-            Visual
-          </button>
-          <button
-            style={{
-              ...styles.tab,
-              ...(mode === "code" && layout === "tabs" ? styles.activeTab : {}),
-            }}
-            onClick={() => setMode("code")}
-          >
-            Code
-          </button>
-          <button
-            style={{
-              ...styles.tab,
-              ...(mode === "preview" && layout === "tabs" ? styles.activeTab : {}),
-            }}
-            onClick={() => setMode("preview")}
-          >
-            Preview
-          </button>
-        </div>
+        {/* Tab buttons (only in tabs mode) */}
+        {layoutMode === "tabs" && (
+          <div style={styles.tabs}>
+            <button
+              style={{
+                ...styles.tab,
+                ...(activeTab === "visual" ? styles.activeTab : {}),
+              }}
+              onClick={() => setActiveTab("visual")}
+            >
+              Visual
+            </button>
+            <button
+              style={{
+                ...styles.tab,
+                ...(activeTab === "code" ? styles.activeTab : {}),
+              }}
+              onClick={() => setActiveTab("code")}
+            >
+              Code
+            </button>
+            <button
+              style={{
+                ...styles.tab,
+                ...(activeTab === "preview" ? styles.activeTab : {}),
+              }}
+              onClick={() => setActiveTab("preview")}
+            >
+              Preview
+            </button>
+          </div>
+        )}
 
+        {/* Spacer */}
+        {layoutMode === "split" && <div style={{ flex: 1 }} />}
+
+        {/* Layout mode toggle */}
         <div style={styles.layoutToggle}>
           <button
             style={{
               ...styles.layoutButton,
-              ...(layout === "tabs" ? styles.activeLayout : {}),
+              ...(layoutMode === "tabs" ? styles.activeLayout : {}),
             }}
-            onClick={() => setLayout("tabs")}
-            title="Tab view"
+            onClick={() => setLayoutMode("tabs")}
+            title="Full screen with tabs"
           >
-            ☐
+            Tabs
           </button>
           <button
             style={{
               ...styles.layoutButton,
-              ...(layout === "split" ? styles.activeLayout : {}),
+              ...(layoutMode === "split" ? styles.activeLayout : {}),
             }}
-            onClick={() => setLayout("split")}
-            title="Side-by-side view (Code + Preview)"
+            onClick={() => setLayoutMode("split")}
+            title="Split screen with custom layout"
           >
-            ▥
+            Split
           </button>
         </div>
 
+        {/* Sync error */}
         {syncError && (
           <div style={styles.syncError}>
             ⚠️ {syncError}
@@ -159,32 +224,12 @@ export function DualModeEditor({
         )}
       </div>
 
-      {/* Editor content */}
+      {/* Content */}
       <div style={styles.content}>
-        {layout === "tabs" ? (
-          // Tab mode: show one panel at a time
-          <div style={styles.editorPanel}>{renderPanel(mode)}</div>
+        {layoutMode === "tabs" ? (
+          <div style={styles.fullPanel}>{renderTabContent()}</div>
         ) : (
-          // Split mode: show Code + Preview side-by-side
-          <div style={styles.splitContainer}>
-            <div style={styles.splitPanel}>
-              <div style={styles.panelHeader}>Code Editor</div>
-              <div style={styles.panelContent}>
-                <MonacoEditor
-                  value={code}
-                  onChange={handleCodeChange}
-                  language="typescriptreact"
-                />
-              </div>
-            </div>
-            <div style={styles.divider} />
-            <div style={styles.splitPanel}>
-              <div style={styles.panelHeader}>Live Preview</div>
-              <div style={styles.panelContent}>
-                <PreviewFrame code={previewCode} />
-              </div>
-            </div>
-          </div>
+          <SnapLayout panels={panels} onLayoutChange={handleLayoutChange} />
         )}
       </div>
     </div>
@@ -234,17 +279,20 @@ const styles: Record<string, React.CSSProperties> = {
     marginLeft: "auto",
   },
   layoutButton: {
-    padding: "6px 10px",
+    padding: "6px 12px",
     borderWidth: "1px",
     borderStyle: "solid",
     borderColor: "#e0e0e0",
     borderRadius: "4px",
     backgroundColor: "#fff",
     cursor: "pointer",
-    fontSize: "16px",
+    fontSize: "13px",
+    fontWeight: 500,
   },
   activeLayout: {
-    backgroundColor: "#e0e0e0",
+    backgroundColor: "#1a1a1a",
+    color: "#fff",
+    borderColor: "#1a1a1a",
   },
   syncError: {
     padding: "4px 12px",
@@ -257,38 +305,8 @@ const styles: Record<string, React.CSSProperties> = {
     flex: 1,
     overflow: "hidden",
   },
-  editorPanel: {
+  fullPanel: {
     height: "100%",
     width: "100%",
-  },
-  splitContainer: {
-    display: "flex",
-    height: "100%",
-    width: "100%",
-  },
-  splitPanel: {
-    flex: 1,
-    display: "flex",
-    flexDirection: "column",
-    overflow: "hidden",
-  },
-  panelHeader: {
-    padding: "8px 12px",
-    backgroundColor: "#f5f5f5",
-    borderBottom: "1px solid #e0e0e0",
-    fontSize: "12px",
-    fontWeight: 600,
-    textTransform: "uppercase",
-    letterSpacing: "0.5px",
-    color: "#666",
-  },
-  panelContent: {
-    flex: 1,
-    overflow: "hidden",
-  },
-  divider: {
-    width: "4px",
-    backgroundColor: "#e0e0e0",
-    cursor: "col-resize",
   },
 };
