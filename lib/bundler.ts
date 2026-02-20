@@ -1,5 +1,4 @@
-import * as esbuild from "esbuild-wasm";
-
+let esbuild: typeof import("esbuild-wasm") | null = null;
 let initialized = false;
 let initPromise: Promise<void> | null = null;
 
@@ -7,19 +6,34 @@ let initPromise: Promise<void> | null = null;
  * Initialize esbuild-wasm. Must be called before bundling.
  */
 async function initEsbuild(): Promise<void> {
-  if (initialized) return;
+  if (initialized && esbuild) return;
 
   if (initPromise) {
     await initPromise;
     return;
   }
 
-  initPromise = esbuild.initialize({
-    wasmURL: "https://unpkg.com/esbuild-wasm@0.24.2/esbuild.wasm",
-  });
+  initPromise = (async () => {
+    try {
+      console.log("[Bundler] Loading esbuild-wasm...");
+      // Dynamic import for Next.js compatibility
+      esbuild = await import("esbuild-wasm");
+
+      console.log("[Bundler] Initializing esbuild...");
+      await esbuild.initialize({
+        wasmURL: "https://unpkg.com/esbuild-wasm@0.27.3/esbuild.wasm",
+      });
+
+      initialized = true;
+      console.log("[Bundler] esbuild initialized successfully");
+    } catch (error) {
+      console.error("[Bundler] Failed to initialize:", error);
+      initPromise = null;
+      throw error;
+    }
+  })();
 
   await initPromise;
-  initialized = true;
 }
 
 /**
@@ -30,51 +44,47 @@ export async function bundleCode(code: string): Promise<BundleResult> {
   try {
     await initEsbuild();
 
+    if (!esbuild) {
+      throw new Error("esbuild not initialized");
+    }
+
     // Wrap the code to render into a root element
     const wrappedCode = `
-import React from "react";
-import { createRoot } from "react-dom/client";
-
 ${code}
 
 // Find the default export and render it
-const App = typeof Page !== "undefined" ? Page : (() => <div>No component to render</div>);
+const App = typeof Page !== "undefined" ? Page : (() => React.createElement("div", null, "No component to render"));
 
 const container = document.getElementById("root");
 if (container) {
-  const root = createRoot(container);
-  root.render(<App />);
+  const root = ReactDOM.createRoot(container);
+  root.render(React.createElement(App));
 }
 `;
 
-    const result = await esbuild.build({
-      stdin: {
-        contents: wrappedCode,
-        loader: "tsx",
-        resolveDir: "/",
-      },
-      bundle: true,
-      write: false,
-      format: "esm",
+    console.log("[Bundler] Transforming code...");
+
+    // Use transform instead of build - simpler and works in browser
+    const result = await esbuild.transform(wrappedCode, {
+      loader: "tsx",
+      format: "iife",
       target: "es2020",
-      jsx: "automatic",
-      jsxImportSource: "react",
-      define: {
-        "process.env.NODE_ENV": '"development"',
-      },
-      plugins: [unpkgPlugin()],
+      jsx: "transform",
+      jsxFactory: "React.createElement",
+      jsxFragment: "React.Fragment",
     });
 
-    const outputCode = result.outputFiles?.[0]?.text || "";
+    console.log("[Bundler] Transform successful");
 
     return {
       success: true,
-      code: outputCode,
+      code: result.code,
       error: null,
     };
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : "Unknown bundling error";
+    console.error("[Bundler] Error:", errorMessage);
 
     return {
       success: false,
@@ -91,70 +101,8 @@ export interface BundleResult {
 }
 
 /**
- * Plugin to resolve and fetch packages from unpkg CDN.
- */
-function unpkgPlugin(): esbuild.Plugin {
-  const cache = new Map<string, string>();
-
-  return {
-    name: "unpkg-plugin",
-    setup(build) {
-      // Handle bare module imports (e.g., "react", "react-dom/client")
-      build.onResolve({ filter: /^[^./]/ }, (args) => {
-        return {
-          path: `https://unpkg.com/${args.path}?module`,
-          namespace: "unpkg",
-        };
-      });
-
-      // Handle relative imports within unpkg modules
-      build.onResolve({ filter: /.*/, namespace: "unpkg" }, (args) => {
-        const url = new URL(args.path, args.importer);
-        return {
-          path: url.href,
-          namespace: "unpkg",
-        };
-      });
-
-      // Fetch and return module contents
-      build.onLoad({ filter: /.*/, namespace: "unpkg" }, async (args) => {
-        // Check cache first
-        if (cache.has(args.path)) {
-          return {
-            contents: cache.get(args.path),
-            loader: "js",
-          };
-        }
-
-        try {
-          const response = await fetch(args.path);
-          if (!response.ok) {
-            throw new Error(`Failed to fetch ${args.path}: ${response.status}`);
-          }
-
-          const contents = await response.text();
-          cache.set(args.path, contents);
-
-          return {
-            contents,
-            loader: "js",
-          };
-        } catch (error) {
-          return {
-            errors: [
-              {
-                text: `Failed to load ${args.path}: ${error}`,
-              },
-            ],
-          };
-        }
-      });
-    },
-  };
-}
-
-/**
  * Generate the HTML document for the preview iframe.
+ * React is loaded from CDN to avoid bundling complexity.
  */
 export function generatePreviewHTML(bundledCode: string): string {
   return `
@@ -187,17 +135,21 @@ export function generatePreviewHTML(bundledCode: string): string {
       display: none;
     }
   </style>
+  <!-- Load React from CDN -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
 </head>
 <body>
   <div id="root"></div>
   <div id="error"></div>
-  <script type="module">
+  <script>
     // Error handling
     window.onerror = (message, source, lineno, colno, error) => {
       const errorDiv = document.getElementById("error");
       errorDiv.style.display = "block";
       errorDiv.textContent = "Runtime Error: " + message;
       document.getElementById("root").style.display = "none";
+      return true;
     };
 
     try {

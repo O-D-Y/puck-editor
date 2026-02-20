@@ -20,7 +20,9 @@ export function PreviewFrame({ code, debounceMs = 500 }: PreviewFrameProps) {
     setError(null);
 
     try {
+      console.log("[Preview] Starting compilation...");
       const result: BundleResult = await bundleCode(sourceCode);
+      console.log("[Preview] Compilation result:", result.success ? "success" : result.error);
 
       if (result.success && result.code) {
         const previewHtml = generatePreviewHTML(result.code);
@@ -30,6 +32,7 @@ export function PreviewFrame({ code, debounceMs = 500 }: PreviewFrameProps) {
         setError(result.error || "Unknown compilation error");
       }
     } catch (err) {
+      console.error("[Preview] Compilation error:", err);
       setError(err instanceof Error ? err.message : "Compilation failed");
     } finally {
       setIsLoading(false);
@@ -74,7 +77,7 @@ export function PreviewFrame({ code, debounceMs = 500 }: PreviewFrameProps) {
           ref={iframeRef}
           srcDoc={html}
           style={styles.iframe}
-          sandbox="allow-scripts allow-same-origin"
+          sandbox="allow-scripts"
           title="Preview"
         />
       )}

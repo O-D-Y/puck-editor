@@ -5,7 +5,7 @@ import type { Config, Data } from "@puckeditor/core";
 import { Puck } from "@puckeditor/core";
 import { MonacoEditor } from "./MonacoEditor";
 import { PreviewFrame } from "./PreviewFrame";
-import { generateJSX, parseJSX } from "../lib/code-generator";
+import { generateJSX, generatePreviewJSX, parseJSX } from "../lib/code-generator";
 
 type EditorMode = "visual" | "code" | "preview";
 type LayoutMode = "tabs" | "split";
@@ -67,6 +67,9 @@ export function DualModeEditor({
     [onPublish]
   );
 
+  // Generate preview code from Puck data (renders actual HTML)
+  const previewCode = generatePreviewJSX(puckData, config);
+
   // Render the appropriate editor panel
   const renderPanel = (panelMode: EditorMode) => {
     switch (panelMode) {
@@ -88,7 +91,7 @@ export function DualModeEditor({
           />
         );
       case "preview":
-        return <PreviewFrame code={code} />;
+        return <PreviewFrame code={previewCode} />;
     }
   };
 
@@ -178,7 +181,7 @@ export function DualModeEditor({
             <div style={styles.splitPanel}>
               <div style={styles.panelHeader}>Live Preview</div>
               <div style={styles.panelContent}>
-                <PreviewFrame code={code} />
+                <PreviewFrame code={previewCode} />
               </div>
             </div>
           </div>
