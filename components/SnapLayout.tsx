@@ -126,10 +126,36 @@ function findAvailablePosition(
   return null;
 }
 
+const SPLIT_STORAGE_KEY = "puck-editor-split-ratios";
+
+interface SplitRatios {
+  horizontal: number; // 0-1, represents where vertical divider is (left panel width)
+  vertical: number;   // 0-1, represents where horizontal divider is (top panel height)
+}
+
 export function SnapLayout({ panels, onLayoutChange }: SnapLayoutProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [draggedPanel, setDraggedPanel] = useState<string | null>(null);
   const [dropZone, setDropZone] = useState<SnapPosition | null>(null);
+  const [splitRatios, setSplitRatios] = useState<SplitRatios>({ horizontal: 0.5, vertical: 0.5 });
+  const [resizing, setResizing] = useState<"horizontal" | "vertical" | null>(null);
+
+  // Load split ratios from localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(SPLIT_STORAGE_KEY);
+      if (saved) {
+        setSplitRatios(JSON.parse(saved));
+      }
+    } catch (e) {
+      console.error("Failed to load split ratios:", e);
+    }
+  }, []);
+
+  // Save split ratios to localStorage
+  const saveSplitRatios = useCallback((ratios: SplitRatios) => {
+    localStorage.setItem(SPLIT_STORAGE_KEY, JSON.stringify(ratios));
+  }, []);
 
   // Get visible panels
   const visiblePanels = panels.filter((p) => p.visible);
@@ -207,6 +233,53 @@ export function SnapLayout({ panels, onLayoutChange }: SnapLayoutProps) {
     }
   }, [draggedPanel, handleMouseMove, handleDragEnd]);
 
+  // Handle resize start
+  const handleResizeStart = useCallback((direction: "horizontal" | "vertical") => {
+    setResizing(direction);
+  }, []);
+
+  // Handle resize mouse move
+  const handleResizeMove = useCallback((e: MouseEvent) => {
+    if (!resizing || !containerRef.current) return;
+
+    const rect = containerRef.current.getBoundingClientRect();
+
+    if (resizing === "horizontal") {
+      const x = (e.clientX - rect.left) / rect.width;
+      const newRatio = Math.max(0.2, Math.min(0.8, x)); // Clamp between 20% and 80%
+      setSplitRatios(prev => {
+        const newRatios = { ...prev, horizontal: newRatio };
+        saveSplitRatios(newRatios);
+        return newRatios;
+      });
+    } else {
+      const y = (e.clientY - rect.top) / rect.height;
+      const newRatio = Math.max(0.2, Math.min(0.8, y)); // Clamp between 20% and 80%
+      setSplitRatios(prev => {
+        const newRatios = { ...prev, vertical: newRatio };
+        saveSplitRatios(newRatios);
+        return newRatios;
+      });
+    }
+  }, [resizing, saveSplitRatios]);
+
+  // Handle resize end
+  const handleResizeEnd = useCallback(() => {
+    setResizing(null);
+  }, []);
+
+  // Set up resize listeners
+  useEffect(() => {
+    if (resizing) {
+      document.addEventListener("mousemove", handleResizeMove);
+      document.addEventListener("mouseup", handleResizeEnd);
+      return () => {
+        document.removeEventListener("mousemove", handleResizeMove);
+        document.removeEventListener("mouseup", handleResizeEnd);
+      };
+    }
+  }, [resizing, handleResizeMove, handleResizeEnd]);
+
   // Toggle panel visibility
   const togglePanel = useCallback(
     (panelId: string) => {
@@ -218,8 +291,11 @@ export function SnapLayout({ panels, onLayoutChange }: SnapLayoutProps) {
     [panels, onLayoutChange]
   );
 
-  // Calculate panel styles based on positions
+  // Calculate panel styles based on positions (using split ratios)
   const getPanelStyle = (position: SnapPosition): React.CSSProperties => {
+    const gap = 4; // Gap between panels in pixels
+    const hRatio = splitRatios.horizontal;
+    const vRatio = splitRatios.vertical;
     const base: React.CSSProperties = {
       position: "absolute",
       display: "flex",
@@ -229,23 +305,23 @@ export function SnapLayout({ panels, onLayoutChange }: SnapLayoutProps) {
 
     switch (position) {
       case "full":
-        return { ...base, top: 0, left: 0, right: 0, bottom: 0 };
+        return { ...base, top: gap, left: gap, right: gap, bottom: gap };
       case "left":
-        return { ...base, top: 0, left: 0, width: "50%", bottom: 0 };
+        return { ...base, top: gap, left: gap, width: `calc(${hRatio * 100}% - ${gap * 1.5}px)`, bottom: gap };
       case "right":
-        return { ...base, top: 0, right: 0, width: "50%", bottom: 0 };
+        return { ...base, top: gap, right: gap, width: `calc(${(1 - hRatio) * 100}% - ${gap * 1.5}px)`, bottom: gap };
       case "top":
-        return { ...base, top: 0, left: 0, right: 0, height: "50%" };
+        return { ...base, top: gap, left: gap, right: gap, height: `calc(${vRatio * 100}% - ${gap * 1.5}px)` };
       case "bottom":
-        return { ...base, bottom: 0, left: 0, right: 0, height: "50%" };
+        return { ...base, bottom: gap, left: gap, right: gap, height: `calc(${(1 - vRatio) * 100}% - ${gap * 1.5}px)` };
       case "top-left":
-        return { ...base, top: 0, left: 0, width: "50%", height: "50%" };
+        return { ...base, top: gap, left: gap, width: `calc(${hRatio * 100}% - ${gap * 1.5}px)`, height: `calc(${vRatio * 100}% - ${gap * 1.5}px)` };
       case "top-right":
-        return { ...base, top: 0, right: 0, width: "50%", height: "50%" };
+        return { ...base, top: gap, right: gap, width: `calc(${(1 - hRatio) * 100}% - ${gap * 1.5}px)`, height: `calc(${vRatio * 100}% - ${gap * 1.5}px)` };
       case "bottom-left":
-        return { ...base, bottom: 0, left: 0, width: "50%", height: "50%" };
+        return { ...base, bottom: gap, left: gap, width: `calc(${hRatio * 100}% - ${gap * 1.5}px)`, height: `calc(${(1 - vRatio) * 100}% - ${gap * 1.5}px)` };
       case "bottom-right":
-        return { ...base, bottom: 0, right: 0, width: "50%", height: "50%" };
+        return { ...base, bottom: gap, right: gap, width: `calc(${(1 - hRatio) * 100}% - ${gap * 1.5}px)`, height: `calc(${(1 - vRatio) * 100}% - ${gap * 1.5}px)` };
       default:
         return base;
     }
@@ -253,6 +329,8 @@ export function SnapLayout({ panels, onLayoutChange }: SnapLayoutProps) {
 
   // Get drop zone preview style
   const getDropZoneStyle = (position: SnapPosition): React.CSSProperties => {
+    const hRatio = splitRatios.horizontal;
+    const vRatio = splitRatios.vertical;
     const base: React.CSSProperties = {
       position: "absolute",
       backgroundColor: "rgba(59, 130, 246, 0.3)",
@@ -266,21 +344,21 @@ export function SnapLayout({ panels, onLayoutChange }: SnapLayoutProps) {
       case "full":
         return { ...base, top: 8, left: 8, right: 8, bottom: 8 };
       case "left":
-        return { ...base, top: 8, left: 8, width: "calc(50% - 12px)", bottom: 8 };
+        return { ...base, top: 8, left: 8, width: `calc(${hRatio * 100}% - 12px)`, bottom: 8 };
       case "right":
-        return { ...base, top: 8, right: 8, width: "calc(50% - 12px)", bottom: 8 };
+        return { ...base, top: 8, right: 8, width: `calc(${(1 - hRatio) * 100}% - 12px)`, bottom: 8 };
       case "top":
-        return { ...base, top: 8, left: 8, right: 8, height: "calc(50% - 12px)" };
+        return { ...base, top: 8, left: 8, right: 8, height: `calc(${vRatio * 100}% - 12px)` };
       case "bottom":
-        return { ...base, bottom: 8, left: 8, right: 8, height: "calc(50% - 12px)" };
+        return { ...base, bottom: 8, left: 8, right: 8, height: `calc(${(1 - vRatio) * 100}% - 12px)` };
       case "top-left":
-        return { ...base, top: 8, left: 8, width: "calc(50% - 12px)", height: "calc(50% - 12px)" };
+        return { ...base, top: 8, left: 8, width: `calc(${hRatio * 100}% - 12px)`, height: `calc(${vRatio * 100}% - 12px)` };
       case "top-right":
-        return { ...base, top: 8, right: 8, width: "calc(50% - 12px)", height: "calc(50% - 12px)" };
+        return { ...base, top: 8, right: 8, width: `calc(${(1 - hRatio) * 100}% - 12px)`, height: `calc(${vRatio * 100}% - 12px)` };
       case "bottom-left":
-        return { ...base, bottom: 8, left: 8, width: "calc(50% - 12px)", height: "calc(50% - 12px)" };
+        return { ...base, bottom: 8, left: 8, width: `calc(${hRatio * 100}% - 12px)`, height: `calc(${(1 - vRatio) * 100}% - 12px)` };
       case "bottom-right":
-        return { ...base, bottom: 8, right: 8, width: "calc(50% - 12px)", height: "calc(50% - 12px)" };
+        return { ...base, bottom: 8, right: 8, width: `calc(${(1 - hRatio) * 100}% - 12px)`, height: `calc(${(1 - vRatio) * 100}% - 12px)` };
       default:
         return base;
     }
@@ -326,6 +404,19 @@ export function SnapLayout({ panels, onLayoutChange }: SnapLayoutProps) {
 
   const panelStyles = resolvePositions(visiblePanels);
 
+  // Determine if we need resize handles based on panel positions
+  const needsHorizontalDivider = visiblePanels.some(p =>
+    ["left", "top-left", "bottom-left"].includes(p.position)
+  ) && visiblePanels.some(p =>
+    ["right", "top-right", "bottom-right"].includes(p.position)
+  );
+
+  const needsVerticalDivider = visiblePanels.some(p =>
+    ["top", "top-left", "top-right"].includes(p.position)
+  ) && visiblePanels.some(p =>
+    ["bottom", "bottom-left", "bottom-right"].includes(p.position)
+  );
+
   return (
     <div style={styles.wrapper}>
       {/* Panel toggle buttons */}
@@ -356,21 +447,92 @@ export function SnapLayout({ panels, onLayoutChange }: SnapLayoutProps) {
               opacity: draggedPanel === panel.id ? 0.7 : 1,
             }}
           >
-            {/* Panel header - draggable */}
-            <div
-              style={styles.panelHeader}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                handleDragStart(panel.id);
-              }}
-            >
-              <span style={styles.dragHandle}>⋮⋮</span>
-              <span>{panel.title}</span>
+            {/* Panel wrapper with outline */}
+            <div style={styles.panelWrapper}>
+              {/* Panel header - draggable */}
+              <div
+                style={styles.panelHeader}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  handleDragStart(panel.id);
+                }}
+              >
+                <span style={styles.dragHandle}>⋮⋮</span>
+                <span>{panel.title}</span>
+              </div>
+              {/* Panel content */}
+              <div style={styles.panelContent}>{panel.content}</div>
             </div>
-            {/* Panel content */}
-            <div style={styles.panelContent}>{panel.content}</div>
           </div>
         ))}
+
+        {/* Horizontal resize handle (vertical divider line) */}
+        {needsHorizontalDivider && !draggedPanel && (
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              left: `calc(${splitRatios.horizontal * 100}% - 3px)`,
+              width: "6px",
+              cursor: "col-resize",
+              backgroundColor: resizing === "horizontal" ? "rgba(59, 130, 246, 0.3)" : "transparent",
+              zIndex: 20,
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              handleResizeStart("horizontal");
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                top: "50%",
+                left: "50%",
+                transform: "translate(-50%, -50%)",
+                width: "4px",
+                height: "40px",
+                backgroundColor: resizing === "horizontal" ? "#3b82f6" : "#ccc",
+                borderRadius: "2px",
+                transition: resizing ? "none" : "background-color 0.2s",
+              }}
+            />
+          </div>
+        )}
+
+        {/* Vertical resize handle (horizontal divider line) */}
+        {needsVerticalDivider && !draggedPanel && (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: `calc(${splitRatios.vertical * 100}% - 3px)`,
+              height: "6px",
+              cursor: "row-resize",
+              backgroundColor: resizing === "vertical" ? "rgba(59, 130, 246, 0.3)" : "transparent",
+              zIndex: 20,
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              handleResizeStart("vertical");
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                top: "50%",
+                left: "50%",
+                transform: "translate(-50%, -50%)",
+                width: "40px",
+                height: "4px",
+                backgroundColor: resizing === "vertical" ? "#3b82f6" : "#ccc",
+                borderRadius: "2px",
+                transition: resizing ? "none" : "background-color 0.2s",
+              }}
+            />
+          </div>
+        )}
 
         {/* Drop zone preview */}
         {draggedPanel && dropZone && (
@@ -466,5 +628,16 @@ const styles: Record<string, React.CSSProperties> = {
     flex: 1,
     overflow: "hidden",
     backgroundColor: "#fff",
+  },
+  panelWrapper: {
+    display: "flex",
+    flexDirection: "column" as const,
+    height: "100%",
+    width: "100%",
+    boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.15)",
+    borderRadius: "4px",
+    overflow: "hidden",
+    margin: "2px",
+    boxSizing: "border-box" as const,
   },
 };
