@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback } from "react";
 import type { Config, Data } from "@puckeditor/core";
 import { Puck } from "@puckeditor/core";
 import { MonacoEditor } from "./MonacoEditor";
+import { PreviewFrame } from "./PreviewFrame";
 import { generateJSX, parseJSX } from "../lib/code-generator";
 
-type EditorMode = "visual" | "code";
+type EditorMode = "visual" | "code" | "preview";
 type LayoutMode = "tabs" | "split";
 
 interface DualModeEditorProps {
@@ -66,6 +67,31 @@ export function DualModeEditor({
     [onPublish]
   );
 
+  // Render the appropriate editor panel
+  const renderPanel = (panelMode: EditorMode) => {
+    switch (panelMode) {
+      case "visual":
+        return (
+          <Puck
+            config={config}
+            data={puckData}
+            onChange={handlePuckChange}
+            onPublish={handlePublish}
+          />
+        );
+      case "code":
+        return (
+          <MonacoEditor
+            value={code}
+            onChange={handleCodeChange}
+            language="typescriptreact"
+          />
+        );
+      case "preview":
+        return <PreviewFrame code={code} />;
+    }
+  };
+
   return (
     <div style={styles.container}>
       {/* Header with mode toggle */}
@@ -89,6 +115,15 @@ export function DualModeEditor({
           >
             Code
           </button>
+          <button
+            style={{
+              ...styles.tab,
+              ...(mode === "preview" && layout === "tabs" ? styles.activeTab : {}),
+            }}
+            onClick={() => setMode("preview")}
+          >
+            Preview
+          </button>
         </div>
 
         <div style={styles.layoutToggle}>
@@ -108,7 +143,7 @@ export function DualModeEditor({
               ...(layout === "split" ? styles.activeLayout : {}),
             }}
             onClick={() => setLayout("split")}
-            title="Side-by-side view"
+            title="Side-by-side view (Code + Preview)"
           >
             ▥
           </button>
@@ -124,40 +159,11 @@ export function DualModeEditor({
       {/* Editor content */}
       <div style={styles.content}>
         {layout === "tabs" ? (
-          // Tab mode: show one editor at a time
-          mode === "visual" ? (
-            <div style={styles.editorPanel}>
-              <Puck
-                config={config}
-                data={puckData}
-                onChange={handlePuckChange}
-                onPublish={handlePublish}
-              />
-            </div>
-          ) : (
-            <div style={styles.editorPanel}>
-              <MonacoEditor
-                value={code}
-                onChange={handleCodeChange}
-                language="typescriptreact"
-              />
-            </div>
-          )
+          // Tab mode: show one panel at a time
+          <div style={styles.editorPanel}>{renderPanel(mode)}</div>
         ) : (
-          // Split mode: show both editors side-by-side
+          // Split mode: show Code + Preview side-by-side
           <div style={styles.splitContainer}>
-            <div style={styles.splitPanel}>
-              <div style={styles.panelHeader}>Visual Editor</div>
-              <div style={styles.panelContent}>
-                <Puck
-                  config={config}
-                  data={puckData}
-                  onChange={handlePuckChange}
-                  onPublish={handlePublish}
-                />
-              </div>
-            </div>
-            <div style={styles.divider} />
             <div style={styles.splitPanel}>
               <div style={styles.panelHeader}>Code Editor</div>
               <div style={styles.panelContent}>
@@ -166,6 +172,13 @@ export function DualModeEditor({
                   onChange={handleCodeChange}
                   language="typescriptreact"
                 />
+              </div>
+            </div>
+            <div style={styles.divider} />
+            <div style={styles.splitPanel}>
+              <div style={styles.panelHeader}>Live Preview</div>
+              <div style={styles.panelContent}>
+                <PreviewFrame code={code} />
               </div>
             </div>
           </div>

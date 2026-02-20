@@ -11,6 +11,7 @@
     "@monaco-editor/react": "^4.7.0",
     "@puckeditor/core": "^0.21.1",
     "classnames": "^2.3.2",
+    "esbuild-wasm": "^0.27.3",
     "next": "^16.0.8",
     "react": "^19.2.1",
     "react-dom": "^19.2.1"
