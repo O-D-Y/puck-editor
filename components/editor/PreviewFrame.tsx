@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback } from "react";
-import { bundleCode, generatePreviewHTML, BundleResult } from "../lib/bundler";
+import { bundleCode, generatePreviewHTML, BundleResult } from "../../lib/bundler";
 
 interface PreviewFrameProps {
   code: string;

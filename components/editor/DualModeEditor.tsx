@@ -2,11 +2,11 @@
 
 import { useState, useCallback, useEffect } from "react";
 import type { Config, Data } from "@puckeditor/core";
-import { Puck } from "@puckeditor/core";
+import { Puck, usePuck } from "@puckeditor/core";
 import { MonacoEditor } from "./MonacoEditor";
 import { PreviewFrame } from "./PreviewFrame";
 import { SnapLayout, PanelConfig, saveLayout, loadLayout } from "./SnapLayout";
-import { generateJSX, generatePreviewJSX, parseJSX } from "../lib/code-generator";
+import { generateJSX, generatePreviewJSX, parseJSX } from "../../lib/code-generator";
 
 type EditorMode = "visual" | "code" | "preview";
 type LayoutMode = "tabs" | "split";
@@ -15,6 +15,77 @@ interface DualModeEditorProps {
   config: Config;
   data: Partial<Data>;
   onPublish?: (data: Data) => Promise<void>;
+}
+
+// Wix-style circular sidebar toggle button at panel edge
+function SidebarEdgeToggle({ side }: { side: "left" | "right" }) {
+  const { appState, dispatch } = usePuck();
+  const isVisible = side === "left" ? appState.ui.leftSideBarVisible : appState.ui.rightSideBarVisible;
+
+  // Left sidebar has extra nav section (~50px for Blocks/Outline icons)
+  const LEFT_NAV_WIDTH = 50;
+
+  // Get sidebar width from Puck state
+  const sidebarWidth = side === "left"
+    ? (appState.ui.leftSideBarWidth ?? 186) + LEFT_NAV_WIDTH
+    : (appState.ui.rightSideBarWidth ?? 240);
+
+  const toggle = () => {
+    if (side === "left") {
+      dispatch({ type: "setUi", ui: { leftSideBarVisible: !isVisible } });
+    } else {
+      dispatch({ type: "setUi", ui: { rightSideBarVisible: !isVisible } });
+    }
+  };
+
+  // Chevron points inward when expanded (to collapse), outward when collapsed (to expand)
+  const icon = side === "left"
+    ? (isVisible ? "‹" : "›")
+    : (isVisible ? "›" : "‹");
+
+  // Position at the edge of the sidebar, or at the screen edge if collapsed
+  const edgeOffset = isVisible ? sidebarWidth - 12 : 4;
+
+  return (
+    <button
+      onClick={toggle}
+      style={{
+        position: "fixed",
+        top: "50%",
+        transform: "translateY(-50%)",
+        ...(side === "left"
+          ? { left: `${edgeOffset}px` }
+          : { right: `${edgeOffset}px` }
+        ),
+        width: "24px",
+        height: "24px",
+        borderRadius: "50%",
+        background: "#fff",
+        border: "1px solid #e0e0e0",
+        boxShadow: "0 2px 4px rgba(0,0,0,0.12)",
+        cursor: "pointer",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: "14px",
+        fontWeight: "bold",
+        color: "#666",
+        zIndex: 1000,
+        transition: "left 0.15s, right 0.15s",
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.background = "#f5f5f5";
+        e.currentTarget.style.borderColor = "#ccc";
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.background = "#fff";
+        e.currentTarget.style.borderColor = "#e0e0e0";
+      }}
+      title={isVisible ? `Collapse ${side} sidebar` : `Expand ${side} sidebar`}
+    >
+      {icon}
+    </button>
+  );
 }
 
 export function DualModeEditor({
@@ -71,6 +142,17 @@ export function DualModeEditor({
   // Generate preview code from Puck data
   const previewCode = generatePreviewJSX(puckData, config);
 
+  // Puck overrides to add Wix-style edge toggle buttons
+  const puckOverrides = {
+    puck: ({ children }: { children: React.ReactNode }) => (
+      <>
+        {children}
+        <SidebarEdgeToggle side="left" />
+        <SidebarEdgeToggle side="right" />
+      </>
+    ),
+  };
+
   // Panel content renderers
   const renderVisual = () => (
     <Puck
@@ -78,6 +160,7 @@ export function DualModeEditor({
       data={puckData}
       onChange={handlePuckChange}
       onPublish={handlePublish}
+      overrides={puckOverrides}
     />
   );
 

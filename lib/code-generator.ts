@@ -7,7 +7,6 @@ import type { Config, Data } from "@puckeditor/core";
 export function generateJSX(data: Partial<Data>, config: Config): string {
   const lines: string[] = [];
 
-  // Note: React is loaded from CDN in the preview iframe
   lines.push("// React components for this page");
 
   // Extract unique component types used
@@ -20,8 +19,7 @@ export function generateJSX(data: Partial<Data>, config: Config): string {
 
   // Add component imports comment
   if (usedComponents.size > 0) {
-    lines.push("// Components used in this page:");
-    lines.push(`// ${Array.from(usedComponents).join(", ")}`);
+    lines.push("// Components used: " + Array.from(usedComponents).join(", "));
     lines.push("");
   }
 
@@ -48,8 +46,7 @@ export function generateJSX(data: Partial<Data>, config: Config): string {
 }
 
 /**
- * Generates JSX for a single component using component names.
- * This is used in the Code editor for developers to edit.
+ * Generates JSX for a single component.
  */
 function generateComponentJSX(
   component: { type: string; props: Record<string, unknown> },
@@ -70,11 +67,9 @@ function generateComponentJSX(
   if (propEntries.length === 0) {
     lines.push(`${indent}<${type} />`);
   } else if (propEntries.length <= 2) {
-    // Single line for few props
     const propsStr = propEntries.map(([k, v]) => formatProp(k, v)).join(" ");
     lines.push(`${indent}<${type} ${propsStr} />`);
   } else {
-    // Multi-line for many props
     lines.push(`${indent}<${type}`);
     for (const [key, value] of propEntries) {
       lines.push(`${indent}  ${formatProp(key, value)}`);
@@ -86,8 +81,79 @@ function generateComponentJSX(
 }
 
 /**
+ * Formats a single prop for JSX.
+ */
+function formatProp(key: string, value: unknown): string {
+  if (typeof value === "string") {
+    return `${key}="${escapeJSX(value)}"`;
+  }
+  if (typeof value === "number") {
+    return `${key}={${value}}`;
+  }
+  if (typeof value === "boolean") {
+    return value ? key : `${key}={false}`;
+  }
+  if (value === null || value === undefined) {
+    return "";
+  }
+  return `${key}={${JSON.stringify(value)}}`;
+}
+
+/**
+ * Escapes special characters for JSX strings.
+ */
+function escapeJSX(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Unescapes JSX string values.
+ */
+function unescapeJSX(str: string): string {
+  return str
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+/**
+ * Generates preview JSX code that renders actual HTML elements.
+ */
+export function generatePreviewJSX(data: Partial<Data>, config: Config): string {
+  const lines: string[] = [];
+
+  lines.push("// Preview render code");
+  lines.push("function Page() {");
+  lines.push("  return (");
+  lines.push("    <>");
+
+  if (data.content && data.content.length > 0) {
+    for (const component of data.content) {
+      const jsxLines = generateComponentPreviewHTML(component, 3);
+      lines.push(...jsxLines);
+    }
+  } else {
+    lines.push("      <div style={{ padding: '40px', textAlign: 'center', color: '#666' }}>");
+    lines.push("        No components yet. Add components in the Visual editor.");
+    lines.push("      </div>");
+  }
+
+  lines.push("    </>");
+  lines.push("  );");
+  lines.push("}");
+
+  return lines.join("\n");
+}
+
+/**
  * Generates preview HTML for a single component.
- * This renders actual HTML elements for the preview iframe.
  */
 function generateComponentPreviewHTML(
   component: { type: string; props: Record<string, unknown> },
@@ -176,7 +242,7 @@ function generateComponentPreviewHTML(
 
     default: {
       lines.push(`${indent}<div style={{ padding: "16px", background: "#f0f0f0", border: "1px dashed #ccc" }}>`);
-      lines.push(`${indent}  ${type}`);
+      lines.push(`${indent}  Unknown component: ${type}`);
       lines.push(`${indent}</div>`);
     }
   }
@@ -185,98 +251,19 @@ function generateComponentPreviewHTML(
 }
 
 /**
- * Generates a props string for JSX attributes.
- */
-function generatePropsString(
-  props: Record<string, unknown>,
-  indentLevel: number
-): string {
-  const entries = Object.entries(props).filter(
-    ([key]) => key !== "id" && key !== "children" && key !== "content"
-  );
-
-  if (entries.length === 0) return "";
-
-  return entries.map(([key, value]) => formatProp(key, value)).join(" ");
-}
-
-/**
- * Formats a single prop for JSX.
- */
-function formatProp(key: string, value: unknown): string {
-  if (typeof value === "string") {
-    return `${key}="${escapeJSX(value)}"`;
-  }
-  if (typeof value === "number") {
-    return `${key}={${value}}`;
-  }
-  if (typeof value === "boolean") {
-    return value ? key : `${key}={false}`;
-  }
-  if (value === null || value === undefined) {
-    return "";
-  }
-  // Objects and arrays
-  return `${key}={${JSON.stringify(value)}}`;
-}
-
-/**
- * Escapes special characters for JSX strings.
- */
-function escapeJSX(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-/**
- * Generates preview JSX code that renders actual HTML elements.
- * This is used by the preview iframe.
- */
-export function generatePreviewJSX(data: Partial<Data>, config: Config): string {
-  const lines: string[] = [];
-
-  lines.push("// Preview render code");
-  lines.push("function Page() {");
-  lines.push("  return (");
-  lines.push("    <>");
-
-  if (data.content && data.content.length > 0) {
-    for (const component of data.content) {
-      const jsxLines = generateComponentPreviewHTML(component, 3);
-      lines.push(...jsxLines);
-    }
-  } else {
-    lines.push("      <div style={{ padding: '40px', textAlign: 'center', color: '#666' }}>");
-    lines.push("        No components yet. Add components in the Visual editor.");
-    lines.push("      </div>");
-  }
-
-  lines.push("    </>");
-  lines.push("  );");
-  lines.push("}");
-
-  return lines.join("\n");
-}
-
-/**
  * Parses JSX code back to Puck data format.
- * This is a simplified parser that handles basic component patterns.
+ * Only parses known Puck components - ignores everything else.
  */
 export function parseJSX(code: string, config: Config): Partial<Data> | null {
   try {
     const components: Array<{ type: string; props: Record<string, unknown> }> = [];
 
-    // Simple regex-based parsing for component tags
-    // This handles: <ComponentName prop="value" /> and <ComponentName prop="value">content</ComponentName>
+    // Match Puck component tags: <ComponentName prop="value" />
     const componentRegex = /<(\w+)([^>]*?)(?:\/>|>([\s\S]*?)<\/\1>)/g;
     let match;
 
     while ((match = componentRegex.exec(code)) !== null) {
-      const [, componentType, propsString, children] = match;
+      const [, componentType, propsString] = match;
 
       // Skip HTML elements (lowercase) and React fragments
       if (componentType[0] === componentType[0].toLowerCase()) continue;
@@ -288,7 +275,7 @@ export function parseJSX(code: string, config: Config): Partial<Data> | null {
 
       // Parse props
       const props: Record<string, unknown> = {
-        id: `${componentType}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+        id: `${componentType}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
       };
 
       // Parse string props: prop="value"
@@ -313,11 +300,6 @@ export function parseJSX(code: string, config: Config): Partial<Data> | null {
         props[propName] = propValue === "true";
       }
 
-      // Handle children content
-      if (children && children.trim()) {
-        props.content = children.trim();
-      }
-
       components.push({
         type: componentType,
         props,
@@ -332,16 +314,4 @@ export function parseJSX(code: string, config: Config): Partial<Data> | null {
     console.error("Failed to parse JSX:", error);
     return null;
   }
-}
-
-/**
- * Unescapes JSX string values.
- */
-function unescapeJSX(str: string): string {
-  return str
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
 }

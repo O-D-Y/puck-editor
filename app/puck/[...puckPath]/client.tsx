@@ -2,7 +2,7 @@
 
 import type { Data } from "@puckeditor/core";
 import config from "../../../puck.config";
-import { DualModeEditor } from "../../../components/DualModeEditor";
+import { DualModeEditor } from "../../../components/editor/DualModeEditor";
 
 export function Client({ path, data }: { path: string; data: Partial<Data> }) {
   return (

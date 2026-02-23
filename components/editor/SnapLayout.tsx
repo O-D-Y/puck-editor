@@ -377,7 +377,7 @@ export function SnapLayout({ panels, onLayoutChange }: SnapLayoutProps) {
     }
 
     // Calculate styles for each panel
-    for (const [position, group] of positionGroups) {
+    for (const [position, group] of Array.from(positionGroups.entries())) {
       if (group.length === 1) {
         styles.set(group[0].id, getPanelStyle(position));
       } else {
